@@ -41,7 +41,7 @@ jobs:
           OCI_SUBNET_OCID: ${{ secrets.OCI_SUBNET_OCID }}
           OCI_IMAGE_OCID: ${{ secrets.OCI_IMAGE_OCID }}
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
-          LOOP_MINUTES: "55"
+          LOOP_MINUTES: "58"
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
         run: python grab.py
       - name: Notify on success
@@ -51,4 +51,13 @@ jobs:
         run: |
           gh issue create \
             --title "Oracle A1 主機搶到了" \
-            --body "搶機機器人已成功建立 A1 2 OCPU / 12 GB 主機。請到 Oracle 主控台查看公開 IP，並記得停用這個 workflow。"
+            --body "搶機機器人已成功建立 A1 2 OCPU / 12 GB 主機。Instance OCID: ${{ steps.grab.outputs.instance_id }}。請到 Oracle 主控台查看公開 IP，並記得停用這個 workflow（Actions → Grab Oracle A1 → ⋯ → Disable workflow）。"
+      - name: Notify on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh issue list --state open --search "搶機機器人失敗 in:title" --json number --jq length)
+          if [ "$existing" = "0" ]; then
+            gh issue create --title "搶機機器人失敗，需要檢查" --body "Grab Oracle A1 執行失敗（可能是金鑰失效或額度錯誤）。請查看 Actions 最新一次執行的 log。修好後請關閉這個 Issue，之後若再失敗會重新通知。"
+          fi
