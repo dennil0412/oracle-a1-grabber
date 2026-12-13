@@ -166,10 +166,10 @@ def main():
                 print(f"Attempt {attempt}: fatal error {err.status} {err.code}: {err.message}")
                 return 2
             elif "capacity" in message or err.status >= 500:
-                wait = random.randint(150, 210)
+                wait = random.randint(105, 135)
                 print(f"Attempt {attempt}: no capacity yet, retry in {wait}s.", flush=True)
             else:
-                wait = random.randint(150, 210)
+                wait = random.randint(105, 135)
                 print(
                     f"Attempt {attempt}: error {err.status} {err.code}: {err.message}; retry in {wait}s.",
                     flush=True,
