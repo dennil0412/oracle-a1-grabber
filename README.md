@@ -18,9 +18,6 @@ Ampere A1（2 OCPU / 12 GB、Ubuntu 24.04、100 GB 開機磁碟、公開 IP）�
    | `OCI_USER_OCID` | 使用者 OCID | Oracle 主控台 → Identity → Users → 你的使用者 |
    | `OCI_FINGERPRINT` | API key 指紋 | 同上 → API keys（建議新建一組專用） |
    | `OCI_PRIVATE_KEY` | API 私鑰全文 | 建立 API key 時下載的 .pem 檔內容 |
-   | `OCI_AVAILABILITY_DOMAIN` | 可用性網域名稱 | 建立主機頁面顯示，例如 `xxxx:US-SANJOSE-1-AD-1` |
-   | `OCI_SUBNET_OCID` | 公開 subnet 的 OCID | Networking → Virtual cloud networks → 選 VCN → Subnets |
-   | `OCI_IMAGE_OCID` | Ubuntu 24.04 ARM 映像 OCID | 建立主機頁面選 Ubuntu 24.04 後查看映像資訊 |
    | `SSH_PUBLIC_KEY` | SSH 公鑰 | 本機 `ssh-keygen -t ed25519` 後的 .pub 內容 |
 
 4. 到 repo 的 **Actions** 分頁，啟用 workflows，

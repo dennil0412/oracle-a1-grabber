@@ -39,7 +39,7 @@ def build_client():
         "region": os.environ.get("OCI_REGION", "us-sanjose-1"),
         "key_content": required("OCI_PRIVATE_KEY"),
     }
-    return oci.core.ComputeClient(config), config["tenancy"]
+    return oci.core.ComputeClient(config), config
 
 
 def existing_a1(compute, compartment_id):
@@ -55,20 +55,70 @@ def existing_a1(compute, compartment_id):
     return None
 
 
-def launch(compute, compartment_id):
+def discover(config, compute, compartment_id):
+    """Resolve AD, public subnet and latest Ubuntu 24.04 ARM image.
+
+    Each value can be pinned through an environment variable; when the
+    variable is empty the script looks it up through the OCI API, so the
+    user only has to provide credentials as secrets.
+    """
+    ad = os.environ.get("OCI_AVAILABILITY_DOMAIN", "").strip()
+    if not ad:
+        identity = oci.identity.IdentityClient(config)
+        domains = identity.list_availability_domains(compartment_id).data
+        ad = domains[0].name
+
+    subnet_id = os.environ.get("OCI_SUBNET_OCID", "").strip()
+    if not subnet_id:
+        network = oci.core.VirtualNetworkClient(config)
+        subnets = oci.pagination.list_call_get_all_results(
+            network.list_subnets, compartment_id=compartment_id
+        ).data
+        public = [
+            s
+            for s in subnets
+            if not s.prohibit_public_ip_on_vnic and s.lifecycle_state == "AVAILABLE"
+        ]
+        if not public:
+            print("No public subnet found in the compartment.", flush=True)
+            sys.exit(2)
+        subnet_id = public[0].id
+
+    image_id = os.environ.get("OCI_IMAGE_OCID", "").strip()
+    if not image_id:
+        images = oci.pagination.list_call_get_all_results(
+            compute.list_images,
+            compartment_id=compartment_id,
+            operating_system="Canonical Ubuntu",
+            operating_system_version="24.04",
+            shape="VM.Standard.A1.Flex",
+            sort_by="TIMECREATED",
+            sort_order="DESC",
+        ).data
+        arm = [i for i in images if "aarch64" in (i.display_name or "")]
+        if not arm:
+            print("No Ubuntu 24.04 ARM image found.", flush=True)
+            sys.exit(2)
+        image_id = arm[0].id
+        print(f"Using image {arm[0].display_name}.", flush=True)
+
+    return ad, subnet_id, image_id
+
+
+def launch(compute, compartment_id, ad, subnet_id, image_id):
     details = LaunchInstanceDetails(
         compartment_id=compartment_id,
-        availability_domain=required("OCI_AVAILABILITY_DOMAIN"),
+        availability_domain=ad,
         display_name="oracle-a1-free",
         shape="VM.Standard.A1.Flex",
         shape_config=LaunchInstanceShapeConfigDetails(ocpus=2, memory_in_gbs=12),
         source_details=InstanceSourceViaImageDetails(
             source_type="image",
-            image_id=required("OCI_IMAGE_OCID"),
+            image_id=image_id,
             boot_volume_size_in_gbs=100,
         ),
         create_vnic_details=CreateVnicDetails(
-            subnet_id=required("OCI_SUBNET_OCID"),
+            subnet_id=subnet_id,
             assign_public_ip=True,
         ),
         metadata={"ssh_authorized_keys": required("SSH_PUBLIC_KEY")},
@@ -78,16 +128,21 @@ def launch(compute, compartment_id):
 
 
 def main():
-    compute, tenancy = build_client()
-    compartment_id = os.environ.get("OCI_COMPARTMENT_OCID", "").strip() or tenancy
+    compute, config = build_client()
+    compartment_id = os.environ.get("OCI_COMPARTMENT_OCID", "").strip() or config["tenancy"]
 
     found = existing_a1(compute, compartment_id)
     if found:
         print(f"An A1 instance already exists ({found.lifecycle_state}); nothing to do.")
         return 0
 
+    ad, subnet_id, image_id = discover(config, compute, compartment_id)
+
     if DRY_RUN:
-        print("Dry run OK: credentials work, no A1 instance exists, no launch attempted.")
+        print(
+            "Dry run OK: credentials work, AD/subnet/image resolved, "
+            "no A1 instance exists, no launch attempted."
+        )
         return 0
 
     deadline = time.monotonic() + LOOP_MINUTES * 60
@@ -95,7 +150,7 @@ def main():
     while time.monotonic() < deadline:
         attempt += 1
         try:
-            instance = launch(compute, compartment_id)
+            instance = launch(compute, compartment_id, ad, subnet_id, image_id)
             print(f"SUCCESS on attempt {attempt}: instance is {instance.lifecycle_state}.")
             print("Check the Oracle console for the public IP. Stopping.")
             with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as fh:
