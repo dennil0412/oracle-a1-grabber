@@ -131,12 +131,24 @@ def main():
     compute, config = build_client()
     compartment_id = os.environ.get("OCI_COMPARTMENT_OCID", "").strip() or config["tenancy"]
 
-    found = existing_a1(compute, compartment_id)
-    if found:
-        print(f"An A1 instance already exists ({found.lifecycle_state}); nothing to do.")
-        return 0
-
-    ad, subnet_id, image_id = discover(config, compute, compartment_id)
+    # Startup queries can hit transient network/API errors; retry a few
+    # times before giving up on this hourly run.
+    for startup_try in range(1, 4):
+        try:
+            found = existing_a1(compute, compartment_id)
+            if found:
+                print(f"An A1 instance already exists ({found.lifecycle_state}); nothing to do.")
+                return 0
+            ad, subnet_id, image_id = discover(config, compute, compartment_id)
+            break
+        except ServiceError as err:
+            if err.status in (401, 403):
+                print(f"Fatal startup error {err.status} {err.code}: {err.message}")
+                return 2
+            print(f"Startup try {startup_try} failed ({err.status} {err.code}); retrying in 60s.", flush=True)
+            if startup_try == 3:
+                return 2
+            time.sleep(60)
 
     if DRY_RUN:
         print(
@@ -155,6 +167,7 @@ def main():
             print("Check the Oracle console for the public IP. Stopping.")
             with open(os.environ.get("GITHUB_OUTPUT", "/dev/null"), "a") as fh:
                 fh.write("grabbed=true\n")
+                fh.write(f"instance_id={instance.id}\n")
             return 0
         except ServiceError as err:
             message = (err.message or "").lower()
