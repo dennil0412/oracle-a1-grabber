@@ -1,0 +1,54 @@
+name: Grab Oracle A1
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only verify credentials, do not launch"
+        type: boolean
+        default: false
+
+concurrency:
+  group: oracle-grab
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install OCI SDK
+        run: pip install --quiet oci
+      - name: Try to launch A1 2 OCPU / 12 GB
+        id: grab
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_REGION: us-sanjose-1
+          OCI_AVAILABILITY_DOMAIN: ${{ secrets.OCI_AVAILABILITY_DOMAIN }}
+          OCI_SUBNET_OCID: ${{ secrets.OCI_SUBNET_OCID }}
+          OCI_IMAGE_OCID: ${{ secrets.OCI_IMAGE_OCID }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          LOOP_MINUTES: "55"
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python grab.py
+      - name: Notify on success
+        if: steps.grab.outputs.grabbed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Oracle A1 主機搶到了" \
+            --body "搶機機器人已成功建立 A1 2 OCPU / 12 GB 主機。請到 Oracle 主控台查看公開 IP，並記得停用這個 workflow。"
